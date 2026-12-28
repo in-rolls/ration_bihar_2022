@@ -50,7 +50,7 @@ Every non-blank `village_id` on a card matches a `village` row and every non-bla
 | `url` | | Blank in every row. |
 | `family_members_table_id` | | Equals `ration_card_number`. |
 
-**`family_members_tables`.** `sub_table` is a JSON list with one object per household member, keyed by the page's column headers: `S.NO.`, `सदस्य का नाम` (member name), `पिता का नाम` (father's name), `आयु` (age), `मुखिया से सम्बन्ध` (relation to head). `members_qty` counts one more than the members in `sub_table`: the parser counted the header row before dropping it. This held in all of the first 20,000 rows checked; it has not been verified for the whole table. If it holds throughout, the database lists 85,798,262 people.
+**`family_members_tables`.** `sub_table` is a JSON list with one object per household member, keyed by the page's column headers: `S.NO.`, `सदस्य का नाम` (member name), `पिता का नाम` (father's name), `आयु` (age), `मुखिया से सम्बन्ध` (relation to head). In the released database, the original parser counted all rows in `members_qty` before dropping empty objects from `sub_table`. A header alone adds one extra row, but blank body rows can increase the difference. The difference was one in all of the first 20,000 rows checked; it has not been verified for the whole table. If that difference holds throughout, the database lists 85,798,262 people.
 
 The `village` table uses the village name as its `id` for 130 villages the portal listed without a code; the other 41,137 ids are 16-digit codes.
 
@@ -58,7 +58,11 @@ The `village` table uses the village name as its `id` for 130 villages the porta
 
 1. [`scripts/ration_bihar/spiders/bihar.py`](scripts/ration_bihar/spiders/bihar.py) is a Scrapy spider. It walks the portal's ASP.NET grids from district down to card, following each postback link and paging through results, and saves every card page's details and member table as JSON. [`scripts/execute.sh`](scripts/execute.sh) ran many spider instances in parallel, each taking three rows of the district grid (`-a n=<instance>`). In the committed code the spider's entry point (`parse`) is disabled; the three lines that start a crawl are commented out.
 2. [`scripts/parser/main.py`](scripts/parser/main.py) streams the JSON with `ijson` into the SQLite schema above.
-3. [`tests/check_dups.py`](tests/check_dups.py) counts repeated card records in one JSON output.
+3. [`tests/check_dups.py`](tests/check_dups.py) counts distinct card numbers and how many occur more than once in one JSON output.
+
+For a new build, use a fresh database. The revised parser counts only the objects stored in `sub_table`. An explicit empty list means zero rows extracted and does not establish household size. Missing card numbers or missing member tables stop the load. Repeated card numbers must agree on the stored card fields and ordered member list, even across files. A conflict stops the load and leaves previously committed cards in place. Reconcile the inputs before using the result. The release on Dataverse is unchanged.
+
+Run the offline parser tests from the project root with `python3 -m unittest discover -s tests` after installing `ijson`.
 
 ### transactions_2021
 

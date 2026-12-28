@@ -1,33 +1,25 @@
 import sys
+from collections import Counter
 
 import ijson
 
 
 def main(path):
-    checked = []
-    extracted = 0
-    repeated = {}
-
+    counts = Counter()
     with open(path, "rb") as f:
         for item in ijson.items(f, "item"):
-            extracted += 1
-            str_l = str(item)
-            if str_l not in checked:
-                checked.append(str_l)
-            else:
-                _id = item["ration_card_details"]["राशनकार्ड संख्या"]
-                repeated[_id] = repeated.get(_id, 0) + 1
-                # print(l['url'])
+            if "ration_card_details" not in item and "table" in item:
+                continue
+            details = item.get("ration_card_details")
+            key = details.get("राशनकार्ड संख्या") if isinstance(details, dict) else None
+            if not isinstance(key, str) or not key.strip():
+                raise ValueError("Missing card number")
+            counts[key] += 1
 
-    print("Times repeated:")
-    print(repeated.values())
-    print(f"Unique values: {len(checked)}")
-    print(f"Extracted values: {extracted}")
+    print(f"Unique cards: {len(counts)}")
+    print(f"Repeated cards: {sum(n > 1 for n in counts.values())}")
+    print(f"Card records: {sum(counts.values())}")
 
 
 if __name__ == "__main__":
-    try:
-        path = sys.argv[1]
-        main(path)
-    except Exception as e:
-        print(f"Path error: {e}")
+    main(sys.argv[1])

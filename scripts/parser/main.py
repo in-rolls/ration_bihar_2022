@@ -93,17 +93,15 @@ def feed_tree(cursor, cat):
         cursor.execute(query, insert)
 
 
-def family_members_table(rcn, fmt, cursor):
-
-    members_qty = len(fmt)
-    sub_table = json.dumps(list(filter(None, fmt)))
-
-    query = """INSERT OR IGNORE INTO family_members_tables
-        (id, members_qty, sub_table) VALUES (?, ?, ?)"""
-    insert = (rcn, members_qty, sub_table)
-    cursor.execute(query, insert)
-
-    return cursor
+def read_members(item):
+    raw = item.get("sub_table")
+    if not isinstance(raw, str):
+        raise ValueError("Missing or invalid member table")
+    rows = json.loads(raw)
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("Expected a list of member objects")
+    # The spider emits {} for headers and for blank body rows.
+    return [row for row in rows if row]
 
 
 def json_to_sqlite(conn, cursor, paths):
@@ -111,25 +109,25 @@ def json_to_sqlite(conn, cursor, paths):
         logging.info(f"Processing {path}...")
         with open(path, "rb") as f:
             for item in ijson.items(f, "item"):
-
-                # Ration card details
+                if "ration_card_details" not in item and "table" in item:
+                    continue  # Intermediate navigation grid from the spider.
                 rcd = item.get("ration_card_details")
+                rcn = rcd.get("राशनकार्ड संख्या") if isinstance(rcd, dict) else None
+                if not isinstance(rcn, str) or not rcn.strip():
+                    raise ValueError("Missing card number")
+                categories = item.get("categories", {})
+                if not isinstance(categories, dict):
+                    raise ValueError("Invalid categories")
+                members = read_members(item)
 
-                if rcd:
-                    rcn = rcd.get("राशनकार्ड संख्या", "")
-                    categories = item.get("categories", {})
-
-                    query = """INSERT OR IGNORE INTO ration_card_details
+                with conn:
+                    query = """INSERT INTO ration_card_details
                           (ration_card_number, card_type, img_url, know, mobile_number,
                             fair_price_shopkeeper_name, fps_id, village_id, plc_id,
                             unique_rc_id, url, family_members_table_id)
                            VALUES
-                          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
-
-                    # Store family members table
-                    fmt = json.loads(item.get("sub_table", []))
-                    if fmt:
-                        cursor = family_members_table(rcn, fmt, cursor)
+                          (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                          ON CONFLICT(ration_card_number) DO NOTHING"""
 
                     insert = (
                         rcn,
@@ -147,8 +145,33 @@ def json_to_sqlite(conn, cursor, paths):
                     )
 
                     cursor.execute(query, insert)
+                    if cursor.rowcount == 0:
+                        existing = cursor.execute(
+                            "SELECT * FROM ration_card_details "
+                            "WHERE ration_card_number = ?",
+                            (rcn,),
+                        ).fetchone()
+                        roster = cursor.execute(
+                            "SELECT members_qty, sub_table FROM family_members_tables "
+                            "WHERE id = ?",
+                            (rcn,),
+                        ).fetchone()
+                        if (
+                            existing != insert
+                            or roster is None
+                            or roster[0] != len(members)
+                            or json.loads(roster[1]) != members
+                        ):
+                            raise ValueError("Conflicting records for one card number")
+                        continue
+
+                    cursor.execute(
+                        "INSERT INTO family_members_tables "
+                        "(id, members_qty, sub_table) "
+                        "VALUES (?, ?, ?)",
+                        (rcn, len(members), json.dumps(members)),
+                    )
                     feed_tree(cursor, categories)
-                    conn.commit()
 
     return conn
 
