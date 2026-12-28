@@ -1,11 +1,10 @@
 import logging
 import os
 
-import pandas as pd
-
 
 def export_to_csv(obj, path):
-    # Convert list of dictionaries to csv file trough pandas
+    import pandas as pd
+
     df = pd.DataFrame.from_dict(obj)
     df.to_csv(path, index=False, header=True)
 
